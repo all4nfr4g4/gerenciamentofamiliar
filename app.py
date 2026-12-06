@@ -18,15 +18,13 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from typing import Dict, List, Any, Optional
 
 # ─── Path Configuration for Streamlit Cloud ──────────────────────────────────
-# Streamlit Cloud define o diretório de trabalho como o repo root.
-# O arquivo data/family_finance.json deve estar no repositório Git.
-# Use st.get_option("client.toolbarMode") path fallback para compatibilidade.
+# Streamlit Cloud defines the working directory as the repo root.
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "family_finance.json")
-# Fallback para o diretório de trabalho atual (Streamlit Cloud)
+# Fallback for Streamlit Cloud
 if not os.path.exists(DATA_FILE):
     DATA_FILE = os.path.join("data", "family_finance.json")
 # ─────────────────────────────────────────────────────────────────────────────
@@ -74,7 +72,7 @@ DEFAULT_CATEGORIES = {
 DEFAULT_DATA = {
     "meses": [],
     "lancamentos": [],  # list of dicts: {data, categoria, descricao, valor, tipo}
-    "budgets": {},    # dict: {categoria: valor_orcado}
+    "budgets": {},       # dict: {categoria: valor_orcado}
     "escola_modulos": [],  # [{nome, mensalidade, inicio, fim, pago}]
     "carro": {
         "seguro_mensal": 0.0,
@@ -175,6 +173,13 @@ def saldo_total(data: Dict) -> float:
     return receitas_total(data) - despesas_total(data)
 
 
+def filter_by_type(df: pd.DataFrame, tipo: str) -> pd.DataFrame:
+    """Safely filter DataFrame by tipo column, handling empty DataFrames."""
+    if df.empty:
+        return df
+    return df[df["tipo"] == tipo]
+
+
 # ─── PAGE: Visão Geral ────────────────────────────────────────────────────
 if page == "Visão Geral":
     st.title("📊 Visão Geral")
@@ -202,7 +207,7 @@ if page == "Visão Geral":
 
     # Simple pie by category
     st.subheader("Distribuição de Despesas por Categoria")
-    despesas_df = pd.DataFrame(data["lancamentos"]).query("tipo == 'despesa'")
+    despesas_df = filter_by_type(pd.DataFrame(data["lancamentos"]), "despesa")
     if not despesas_df.empty:
         cat_sum = despesas_df.groupby("categoria")["valor"].sum().reset_index()
         fig = px.pie(
@@ -231,7 +236,7 @@ elif page == "Lançamentos":
             descricao = st.text_input("Descrição")
         with col_b:
             valor = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%f")
-            data_lanc = st.date_data("Data", value=date.today())
+            data_lanc = st.date_input("Data", value=date.today())
 
         submitted = st.form_submit_button("Salvar Lançamento")
 
@@ -255,22 +260,15 @@ elif page == "Lançamentos":
         edited = st.data_editor(
             lanc_df[
                 [
-                    st.column_config.DateColumn("data", format="DD/MM/YYYY"),
-                    st.column_config.TextColumn("categoria"),
-                    st.column_config.TextColumn("descricao"),
-                    st.column_config.NumberColumn("valor", format="R$ %.2f"),
-                    st.column_config.TextColumn("tipo"),
+                    "data",
+                    "categoria",
+                    "descricao",
+                    "valor",
+                    "tipo",
                 ]
             ],
             use_container_width=True,
-            hide="tipo",
-            column_config={
-                "data": st.column_config.DateColumn(
-                    "data", format="DD/MM/YYYY", help="Clique para editar"
-                )
-            },
         )
-        # Note: full edit/remove functionality would need more code; simplified for brevity
     else:
         st.info("Nenhum lançamento ainda.")
 
@@ -285,7 +283,7 @@ elif page == "Orçamento Mensal":
         new_budgets = {}
         for cat in DEFAULT_CATEGORIES["despesas"]:
             current = st.number_input(
-                f"Orçamento - {cat}" if cat in data.get("budgets", {}) else f"Orçamento - {cat}",
+                f"Orçamento - {cat}",
                 min_value=0.0,
                 value=data.get("budgets", {}).get(cat, 0.0),
                 step=50.0,
@@ -306,35 +304,38 @@ elif page == "Orçamento Mensal":
     st.subheader("Performance vs Orçamento")
     if data.get("budgets"):
         # Build comparison
-        despesa_por_cat = (
-            pd.DataFrame(data["lancamentos"])
-            .query("tipo == 'despesa'")
-            .groupby("categoria")["valor"]
-            .sum()
-            .reset_index()
-        )
-        comparison = despesa_por_cat.merge(
-            pd.DataFrame(list(data["budgets"].items()), columns=["categoria", "orcado"]),
-            on="categoria",
-            how="outer",
-        ).fillna(0)
-        comparison["variancia"] = comparison["valor"] - comparison["orcado"]
+        lancamentos_df = pd.DataFrame(data["lancamentos"])
+        if not lancamentos_df.empty:
+            despesa_por_cat = (
+                filter_by_type(lancamentos_df, "despesa")
+                .groupby("categoria")["valor"]
+                .sum()
+                .reset_index()
+            )
+            comparison = despesa_por_cat.merge(
+                pd.DataFrame(list(data["budgets"].items()), columns=["categoria", "orcado"]),
+                on="categoria",
+                how="outer",
+            ).fillna(0)
+            comparison["variancia"] = comparison["valor"] - comparison["orcado"]
 
-        fig = px.bar(
-            comparison,
-            x="categoria",
-            y=["valor", "orcado"],
-            title="Despesa Real vs Orçamento",
-            barmode="group",
-            color_discrete_map={"valor": "#FF6B6B", "orcado": "#4ECDC4"},
-        )
-        st.plotly_chart(fig, use_container_width=True)
+            fig = px.bar(
+                comparison,
+                x="categoria",
+                y=["valor", "orcado"],
+                title="Despesa Real vs Orçamento",
+                barmode="group",
+                color_discrete_map={"valor": "#FF6B6B", "orcado": "#4ECDC4"},
+            )
+            st.plotly_chart(fig, use_container_width=True)
 
-        st.dataframe(
-            comparison.style.format({"valor": fmtBR, "orcado": fmtBR, "variancia": fmtBR})
-            .highlight_negative(color="red", subset=["variancia"]),
-            use_container_width=True,
-        )
+            st.dataframe(
+                comparison.style.format({"valor": fmtBR, "orcado": fmtBR, "variancia": fmtBR})
+                .highlight_negative(color="red", subset=["variancia"]),
+                use_container_width=True,
+            )
+        else:
+            st.info("Nenhum lançamento para comparar com orçamento.")
     else:
         st.info("Nenhum orçamento definido ainda. Defina na seção acima.")
 
@@ -346,6 +347,18 @@ elif page == "Despesas do Carro":
 
     c = data.setdefault("carro", DEFAULT_DATA["carro"])
 
+    # Handle date conversion safely
+    def get_date_value(date_str):
+        if date_str:
+            try:
+                return pd.to_datetime(date_str).date()
+            except:
+                return None
+        return None
+
+    ultima_default = get_date_value(c["ultima_manutencao"]) or date.today()
+    prox_default = get_date_value(c["prox_manutencao"]) or (date.today() + timedelta(days=30))
+
     with st.form(key="carro_form"):
         col1, col2 = st.columns(2)
         with col1:
@@ -353,8 +366,8 @@ elif page == "Despesas do Carro":
             combustivel = st.number_input("Combustível Mensal (R$)", min_value=0.0, value=c["combustivel_mensal"], step=20.0)
         with col2:
             manutencao = st.number_input("Manutenção Mensal (R$)", min_value=0.0, value=c["manutencao_mensal"], step=50.0)
-            ultima = st.date_data("Última Manutenção", value=date.today() if not c["ultima_manutencao"] else pd.to_datetime(c["ultima_manutencao"]).date())
-            prox = st.date_data("Próxima Manutenção Prevista", value=date.today() + pd.Timedelta(days=30) if not c["prox_manutencao"] else pd.to_datetime(c["prox_manutencao"]).date())
+            ultima = st.date_input("Última Manutenção", value=ultima_default)
+            prox = st.date_input("Próxima Manutenção Prevista", value=prox_default)
 
         submit_carro = st.form_submit_button("Salvar Dados do Carro")
 
@@ -460,9 +473,9 @@ elif page == "Escola/Crínica":
         with col2:
             mensalidade = st.number_input("Mensalidade (R$)", min_value=0.0, step=50.0)
         with col3:
-            inicio = st.date_data("Início", value=date.today())
+            inicio = st.date_input("Início", value=date.today())
         with col4:
-            fim = st.date_data("Fim", value=date.today() + pd.Timedelta(days=180))
+            fim = st.date_input("Fim", value=date.today() + timedelta(days=180))
         with col2:  # reuse col2 for checkbox after number input
             pago = st.checkbox("Pago este mês?", value=False)
 
@@ -528,7 +541,7 @@ elif page == "Subscrições e Planos":
         with col1:
             ativo = st.checkbox("Ativo?", value=True)
         with col2:
-            data_inicio = st.date_data("Data de Início", value=date.today())
+            data_inicio = st.date_input("Data de Início", value=date.today())
         submit_s = st.form_submit_button("Adicionar Streaming")
 
     if submit_s and nome.strip():
@@ -566,7 +579,7 @@ elif page == "Subscrições e Planos":
         with col1:
             ativo = st.checkbox("Ativo?", value=True)
         with col2:
-            data_inicio = st.date_data("Data de Início", value=date.today())
+            data_inicio = st.date_input("Data de Início", value=date.today())
         submit_a = st.form_submit_button("Adicionar App")
 
     if submit_a and nome.strip():
@@ -638,31 +651,30 @@ elif page == "Relatórios e Gráficos":
 
     with tab2:
         st.subheader("Análise Detalhada por Categoria")
-        despesa_cat = (
-            pd.DataFrame(data["lancamentos"])
-            .query("tipo == 'despesa'")
-            .groupby("categoria")["valor"]
-            .sum()
-            .reset_index()
-        )
-        if not despesa_cat.empty:
-            fig = px.pie(
-                despesa_cat,
-                values="valor",
-                names="categoria",
-                title="Distribuição de Despesas",
-                color="categoria",
-                color_discrete_map=CATEGORY_COLORS,
-            )
-            st.plotly_chart(fig, use_container_width=True)
+        lanc_df_cat = pd.DataFrame(data["lancamentos"])
+        if not lanc_df_cat.empty:
+            despesa_cat = filter_by_type(lanc_df_cat, "despesa")
+            despesa_cat = despesa_cat.groupby("categoria")["valor"].sum().reset_index()
+            if not despesa_cat.empty:
+                fig = px.pie(
+                    despesa_cat,
+                    values="valor",
+                    names="categoria",
+                    title="Distribuição de Despesas",
+                    color="categoria",
+                    color_discrete_map=CATEGORY_COLORS,
+                )
+                st.plotly_chart(fig, use_container_width=True)
 
-            # Table with totals
-            st.dataframe(
-                despesa_cat.style.format({"valor": fmtBR}).hide_index(),
-                use_container_width=True,
-            )
+                # Table with totals
+                st.dataframe(
+                    despesa_cat.style.format({"valor": fmtBR}).hide_index(),
+                    use_container_width=True,
+                )
+            else:
+                st.info("Não há despesas registradas.")
         else:
-            st.info("Não há despesas registradas.")
+            st.info("Nenhum lançamento cadastrado.")
 
     with tab3:
         st.subheader("Comparativo Mensal ( últimos 6 meses )")
@@ -713,7 +725,7 @@ elif page == "Configurações":
 
     with col2:
         if st.button("📥 Importar Dados"):
-            uploaded = st.file_uploader("Arquivo JSON", type=["json"])
+            uploaded = st.file_uploader("Arquivo JSON", type=["json"], key="import_uploader")
             if uploaded:
                 try:
                     imported = json.load(uploaded)
@@ -739,4 +751,4 @@ elif page == "Configurações":
 
 # ─── Footer ────────────────────────────────────────────────────────────────
 st.sidebar.markdown("---")
-st.sidebar.capline("Gerenciamento Familiar • 2026")
+st.sidebar.markdown("<span style='font-size: 0.8em;'>Gerenciamento Familiar • 2026</span>", unsafe_allow_html=True)
