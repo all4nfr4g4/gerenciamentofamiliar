@@ -66,6 +66,9 @@ DEFAULT_CATEGORIES = {
         "Subscrições (Streaming)",
         "Subscrições (Apps)",
         "Outras",
+        "Academia",
+        "Internet",
+        "Celular",
     ],
 }
 
@@ -73,7 +76,7 @@ DEFAULT_DATA = {
     "meses": [],
     "lancamentos": [],  # list of dicts: {data, categoria, descricao, valor, tipo}
     "budgets": {},       # dict: {categoria: valor_orcado}
-    "escola_modulos": [],  # [{nome, mensalidade, inicio, fim, pago}]
+    "escola_modulos": [],  # [{nome, mensalidade, inicio, fim, pago, meses_restante}]
     "carro": {
         "seguro_mensal": 0.0,
         "combustivel_mensal": 0.0,
@@ -133,6 +136,25 @@ def add_lancamento(data: Dict, categoria: str, descricao: str, valor: float, tip
     return data
 
 
+def filter_by_type(df: pd.DataFrame, tipo: str) -> pd.DataFrame:
+    """Safely filter DataFrame by tipo column, handling empty DataFrames."""
+    if df.empty:
+        return df
+    return df[df["tipo"] == tipo]
+
+
+def safe_date_range_min_max(df: pd.DataFrame, date_col: str = "data") -> tuple:
+    """Safely get min/max dates for date_range, handling edge cases."""
+    if df.empty:
+        return date.today(), date.today()
+    try:
+        min_date = pd.to_datetime(df[date_col].min())
+        max_date = pd.to_datetime(df[date_col].max())
+        return min_date.date(), max_date.date()
+    except Exception:
+        return date.today(), date.today()
+
+
 # ─── Session State Init ────────────────────────────────────────────────────
 if "data" not in st.session_state:
     st.session_state.data = load_data()
@@ -173,13 +195,6 @@ def saldo_total(data: Dict) -> float:
     return receitas_total(data) - despesas_total(data)
 
 
-def filter_by_type(df: pd.DataFrame, tipo: str) -> pd.DataFrame:
-    """Safely filter DataFrame by tipo column, handling empty DataFrames."""
-    if df.empty:
-        return df
-    return df[df["tipo"] == tipo]
-
-
 # ─── PAGE: Visão Geral ────────────────────────────────────────────────────
 if page == "Visão Geral":
     st.title("📊 Visão Geral")
@@ -199,7 +214,7 @@ if page == "Visão Geral":
         st.dataframe(
             lanc_df[["data", "categoria", "descricao", "valor", "tipo"]]
             .style.format({"valor": fmtBR})
-            .hide_index(),
+            .hide(axis="index"),
             use_container_width=True,
         )
     else:
@@ -235,7 +250,7 @@ elif page == "Lançamentos":
             categoria = st.selectbox("Categoria", DEFAULT_CATEGORIES["despesas"] if tipo == "Despesa" else ["Salário"])
             descricao = st.text_input("Descrição")
         with col_b:
-            valor = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%f")
+            valor = st.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f")
             data_lanc = st.date_input("Data", value=date.today())
 
         submitted = st.form_submit_button("Salvar Lançamento")
@@ -287,7 +302,7 @@ elif page == "Orçamento Mensal":
                 min_value=0.0,
                 value=data.get("budgets", {}).get(cat, 0.0),
                 step=50.0,
-                format="%f",
+                format="%.2f",
                 key=f"budget_{cat}",
             )
             new_budgets[cat] = current
@@ -493,13 +508,21 @@ elif page == "Escola/Crínica":
                     m["fim"] = fim.strftime("%Y-%m-%d")
                     m["pago"] = pago
         else:
-            # Add new
+            # Add new - include meses_restante calculation
+            # User mentioned child starts in January with 1 and 9 months
+            # Let's calculate months remaining from inicio to fim
+            try:
+                meses_total = (fim.year - inicio.year) * 12 + fim.month - inicio.month + 1
+            except:
+                meses_total = 12
+            meses_pago = 0  # Will be tracked separately
             ms.append({
                 "nome": nome,
                 "mensalidade": float(mensalidade),
                 "inicio": inicio.strftime("%Y-%m-%d"),
                 "fim": fim.strftime("%Y-%m-%d"),
                 "pago": pago,
+                "meses_total": meses_total,
             })
         st.session_state.data["escola_modulos"] = ms
         save_data(st.session_state.data)
@@ -509,7 +532,7 @@ elif page == "Escola/Crínica":
     # Display existing modules
     if ms:
         for i, m in enumerate(ms):
-            with st.expander(f"{m['nome']} - R$ {m['mensalidade']:.2f}/mês"):
+            with st.expander(f"{m['nome']} - R$ {m['mensalidade']:.2f}/mês ({m.get('meses_total', 0)} meses)"):
                 col1, col2, col3 = st.columns(3)
                 with col1:
                     st.write(f"Período: {m['inicio']} a {m['fim']}")
@@ -561,7 +584,7 @@ elif page == "Subscrições e Planos":
         st.dataframe(
             df_stream[["nome", "preco", "ativo", "data_inicio"]]
             .style.format({"preco": fmtBR})
-            .hide_index(),
+            .hide(axis="index"),
             use_container_width=True,
         )
         st.metric("Total Streaming/Mês", fmtBR(df_stream["preco"].sum()))
@@ -599,7 +622,7 @@ elif page == "Subscrições e Planos":
         st.dataframe(
             df_apps[["nome", "preco", "ativo", "data_inicio"]]
             .style.format({"preco": fmtBR})
-            .hide_index(),
+            .hide(axis="index"),
             use_container_width=True,
         )
         st.metric("Total Apps/Mês", fmtBR(df_apps["preco"].sum()))
@@ -625,16 +648,22 @@ elif page == "Relatórios e Gráficos":
             receitas_mes = lanc_df[lanc_df["tipo"] == "receita"].groupby("mes")["valor"].sum()
             despesas_mes = lanc_df[lanc_df["tipo"] == "despesa"].groupby("mes")["valor"].sum()
 
-            # Build complete date range
-            all_months = pd.date_range(
-                start=pd.to_datetime(lanc_df["data"].min()),
-                end=pd.to_datetime(lanc_df["data"].max()),
-                freq="M",
-            ).strftime("%Y-%m")
+            # Build complete date range safely
+            min_date, max_date = safe_date_range_min_max(lanc_df)
+            # Use string-based month generation to avoid freq="M" issues
+            all_months = []
+            current = min_date.replace(day=1)
+            end = max_date.replace(day=1)
+            while current <= end:
+                all_months.append(current.strftime("%Y-%m"))
+                # Move to next month
+                year = current.year + (current.month // 12)
+                month = (current.month % 12) + 1
+                current = date(year, month, 1)
 
             df_plot = pd.DataFrame({"Mês": all_months})
-            df_plot["Receitas"] = df_plot["Mês"].map(lambda m: receitas_mes.get(m, 0))
-            df_plot["Despesas"] = df_plot["Mês"].map(lambda m: despesas_mes.get(m, 0))
+            df_plot["Receitas"] = df_plot["Mês"].apply(lambda m: receitas_mes.get(m, 0) if not receitas_mes.empty else 0)
+            df_plot["Despesas"] = df_plot["Mês"].apply(lambda m: despesas_mes.get(m, 0) if not despesas_mes.empty else 0)
             df_plot["Saldo"] = df_plot["Receitas"] - df_plot["Despesas"]
 
             fig = px.line(df_plot, x="Mês", y=["Receitas", "Despesas", "Saldo"],
@@ -668,7 +697,7 @@ elif page == "Relatórios e Gráficos":
 
                 # Table with totals
                 st.dataframe(
-                    despesa_cat.style.format({"valor": fmtBR}).hide_index(),
+                    despesa_cat.style.format({"valor": fmtBR}).hide(axis="index"),
                     use_container_width=True,
                 )
             else:
