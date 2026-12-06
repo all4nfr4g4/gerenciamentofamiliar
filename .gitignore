@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+*.dist-info/
+*.so
+
+# Environment variables
+.env
+.secrets
+
+# Streamlit specific
+.secrets.toml
+
+# Data file - will be tracked in Git for sync
+data/family_finance.json
+
+# Optional: if you add a local config
+.config/
