@@ -20,6 +20,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 from datetime import datetime, date, timedelta
 from typing import Dict, List, Any, Optional
+import base64
+import requests
 
 # ─── Path Configuration for Streamlit Cloud ──────────────────────────────────
 # Streamlit Cloud defines the working directory as the repo root.

@@ -15,7 +15,6 @@ __pycache__/
 .secrets.toml
 
 # Data file - will be tracked in Git for sync
-data/family_finance.json
 
 # Optional: if you add a local config
 .config/
