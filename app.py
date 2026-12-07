@@ -344,9 +344,9 @@ elif page == "Orçamento Mensal":
             )
             st.plotly_chart(fig, use_container_width=True)
 
+            # Safe formatting without highlight_negative (may not be available)
             st.dataframe(
-                comparison.style.format({"valor": fmtBR, "orcado": fmtBR, "variancia": fmtBR})
-                .highlight_negative(color="red", subset=["variancia"]),
+                comparison.style.format({"valor": fmtBR, "orcado": fmtBR, "variancia": fmtBR}),
                 use_container_width=True,
             )
         else:
