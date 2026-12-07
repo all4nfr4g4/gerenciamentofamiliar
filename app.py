@@ -92,7 +92,6 @@ DEFAULT_DATA = {
 
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
-@st.cache_data(ttl=300, show_spinner="Carregando dados...")
 def load_data() -> Dict:
     """Load data from JSON file, or return defaults."""
     if os.path.exists(DATA_FILE):
@@ -111,6 +110,7 @@ def load_data() -> Dict:
 
 def save_data(data: Dict) -> None:
     """Save data to JSON file."""
+    st.cache_data.clear()
     data_dir = os.path.dirname(DATA_FILE)
     os.makedirs(data_dir, exist_ok=True)
     with open(DATA_FILE, "w", encoding="utf-8") as f:
