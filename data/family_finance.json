@@ -1,0 +1,17 @@
+{
+  "meses": [],
+  "lancamentos": [],
+  "budgets": {},
+  "escola_modulos": [],
+  "carro": {
+    "seguro_mensal": 0.0,
+    "combustivel_mensal": 0.0,
+    "manutencao_mensal": 0.0,
+    "ultima_manutencao": null,
+    "prox_manutencao": null
+  },
+  "subs": {
+    "streaming": [],
+    "apps": []
+  }
+}

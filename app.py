@@ -111,12 +111,54 @@ def load_data() -> Dict:
 
 
 def save_data(data: Dict) -> None:
-    """Save data to JSON file."""
+    """Save data to JSON file and GitHub for persistence."""
+    # Save locally first
     st.cache_data.clear()
     data_dir = os.path.dirname(DATA_FILE)
     os.makedirs(data_dir, exist_ok=True)
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+    
+    # Also try to save to GitHub for persistence (Streamlit Cloud)
+    try:
+        import base64
+        import requests
+        github_token = os.environ.get("GITHUB_TOKEN", "")
+        if github_token:
+            save_to_github(data, github_token)
+    except Exception:
+        pass  # Fail silently, local save still works
+
+
+def save_to_github(data: Dict, token: str) -> None:
+    """Commit data to GitHub repository for persistence."""
+    repo = "all4nfr4g4/gerenciamentofamiliar"
+    path = "data/family_finance.json"
+    api_url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github.v3+json",
+    }
+    
+    # Get current file SHA
+    try:
+        resp = requests.get(api_url, headers=headers, timeout=10)
+        sha = resp.json().get("sha", "") if resp.status_code == 200 else ""
+    except:
+        sha = ""
+    
+    content = base64.b64encode(json.dumps(data, indent=2, ensure_ascii=False).encode()).decode()
+    
+    payload = {
+        "message": "Update family finance data",
+        "content": content,
+        "branch": "main",
+    }
+    if sha:
+        payload["sha"] = sha
+    
+    requests.put(api_url, headers=headers, json=payload, timeout=10)
 
 
 def fmtBR(val: float) -> str:
